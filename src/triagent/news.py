@@ -323,6 +323,7 @@ def fetch_recent(
     max_age_hours: float = 36,
     per_feed_limit: int = 10,
     exclude: set[str] | None = None,
+    fetched: dict | None = None,
 ) -> list[NewsItem]:
     """Collect usable items from every feed, newest first.
 
@@ -333,6 +334,12 @@ def fetch_recent(
     posted ledger, that feed was permanently dry and the run failed with "no
     unused triathlon news found in any time window". 220 Triathlon supplies
     most of the real pool, so that was days away rather than hypothetical.
+
+    `fetched` memoizes each URL's download (or its failure) for the caller.
+    The widening loop passes one dict through every window so a feed is
+    requested once per run, not once per window: three requests in ten
+    seconds is the pattern bot filters act on, and 220 Triathlon answered
+    one such burst with 403 on 16 Dec.
     """
     exclude = exclude or set()
     now = dt.datetime.now(dt.timezone.utc)
@@ -342,12 +349,20 @@ def fetch_recent(
     silent_feeds: list[str] = []
 
     for feed_url in feed_urls:
-        try:
-            parsed, _resolved = _fetch_feed_resolved(feed_url)
-            live_feeds += 1
-        except Exception as exc:
-            log.warning("feed fetch failed for %s: %s", feed_url, exc)
+        if fetched is not None and feed_url in fetched:
+            outcome = fetched[feed_url]
+        else:
+            try:
+                outcome = _fetch_feed_resolved(feed_url)[0]
+            except Exception as exc:
+                log.warning("feed fetch failed for %s: %s", feed_url, exc)
+                outcome = exc
+            if fetched is not None:
+                fetched[feed_url] = outcome
+        if isinstance(outcome, Exception):
             continue
+        parsed = outcome
+        live_feeds += 1
 
         # Feed titles carry entities too ("220 Triathlon &amp; Multisport").
         source = _clean(parsed.feed.get("title", "")) or feed_url
@@ -437,12 +452,15 @@ def fetch_recent_widening(
     response to "everything recent has been used", and only the loop can do it.
     """
     exclude = exclude or set()
+    # One download per feed for the whole run; each window re-filters it.
+    fetched: dict = {}
     for window in windows:
         fresh = fetch_recent(
             feed_urls,
             max_age_hours=window,
             per_feed_limit=per_feed_limit,
             exclude=exclude,
+            fetched=fetched,
         )
         if len(fresh) >= min_items:
             if window != windows[0]:

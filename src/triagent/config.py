@@ -14,14 +14,31 @@ ASSETS_DIR = REPO_ROOT / "assets"
 ASSETS_DIR.mkdir(exist_ok=True)
 
 # Only URLs a feedcheck run has actually confirmed. Every entry here was
-# probed on 2026-08-21 and returned dated entries; the age shown is how stale
-# the newest story was at that moment.
+# probed from GitHub's runners on 2026-12-20 and returned dated entries; the
+# figures are the newest story's age and how many stories were not yet in the
+# posted ledger within 10 days / 30 days.
 #
-#   220triathlon.com/feed/atom       5.2h   the one high-volume news source
-#   atriathletesdiary.com/blog/feed  8.8h
-#   dcrainmaker.com/feed           215.5h   gear/reviews, publishes in bursts
-#   marathonsandmotivation.com/feed 189.5h
-#   t3-triathlon.com/feed          157.6h
+#   slowtwitch.com/feed            2.6h  10 / 10   daily pro-racing news
+#   triathlete.com/feed/          56.3h   9 / 20
+#   220triathlon.com/feed          9.6h   3 / 7    42 entries deep
+#   trainingpeaks.com/feed/      120.6h   1 / 3    coaching
+#   atriathletesdiary.com/blog/feed      0 / 0
+#   dcrainmaker.com/feed                 0 / 0     gear/reviews, in bursts
+#   marathonsandmotivation.com/feed      0 / 0
+#   t3-triathlon.com/feed                0 / 0
+#
+# The first four were added after the pool ran dry: on 16 and 19 Dec every
+# story the old list could reach had already been posted, and the build failed
+# with "no unused triathlon news found in any time window". A post spends 3-5
+# stories, and 220triathlon.com/feed/atom carries only its 10 newest, so it
+# could not keep up alone. Its RSS feed (/feed) carries 42 and replaces it.
+#
+# Probed and rejected on 2026-12-20: swimswam.com (live but swimming, not
+# triathlon), tri-mag.de (live, but German), witsup.com, triathlonmag.com.au and
+# protriathletes.org/feed (months to years stale), t100triathlon.com and
+# triathlon.org (HTML, no feed), and ironman.com, usatriathlon.org,
+# trainerroad.com, britishtriathlon.org, endurance.biz, mytriathlon.co.uk,
+# trisutto.com, triathlonmagazine.ca, tritalk.co.uk (404, 403 or TLS errors).
 #
 # Deliberately absent, and worth re-reading before adding anything:
 # the previous list carried nine entries that looked plausible and were dead —
@@ -35,7 +52,10 @@ ASSETS_DIR.mkdir(exist_ok=True)
 # tri247.com/feed, which returns 403 to GitHub's runners on both the bare
 # and the www host — it blocks the IP range, so no URL variant helps.
 DEFAULT_FEEDS = [
-    "https://220triathlon.com/feed/atom",
+    "https://www.slowtwitch.com/feed",
+    "https://www.triathlete.com/feed/",
+    "https://www.220triathlon.com/feed",
+    "https://www.trainingpeaks.com/feed/",
     "https://atriathletesdiary.com/blog/feed",
     "https://dcrainmaker.com/feed",
     "https://marathonsandmotivation.com/feed",
@@ -129,8 +149,14 @@ class Settings:
         affiliate_raw = os.environ.get("AFFILIATE_URLS", "").strip()
         affiliate = [u.strip() for u in affiliate_raw.split(",") if u.strip()]
         base = _optional("PUBLIC_IMAGE_BASE_URL")
-        # Feeds rot faster than code ships — allow overriding without a release.
-        feeds = parse_feed_list(os.environ.get("FEEDS", "")) or list(DEFAULT_FEEDS)
+        # FEEDS adds sources on top of the vetted defaults; it no longer
+        # replaces them. As a replacement, a FEEDS value set once and never
+        # revisited silently pinned production to an old list: the defaults
+        # were corrected in code while the variable kept every run on feeds
+        # that had run dry. A dead or duplicate entry costs one warning line.
+        feeds = dedupe_feeds(
+            list(DEFAULT_FEEDS), parse_feed_list(os.environ.get("FEEDS", ""))
+        )
         return cls(
             feeds=feeds,
             anthropic_api_key=_optional("ANTHROPIC_API_KEY"),

@@ -65,18 +65,43 @@ between six days and five years out of date, or failing outright. The agent
 cannot invent variety from two publishers, which is why posts looked
 repetitive long after the no-repeat ledger was working.
 
-### The value to set
+### Built-in feeds, and what `FEEDS` does
 
-Repo → **Settings → Secrets and variables → Actions → Variables** → `FEEDS`:
+The vetted list lives in code (`DEFAULT_FEEDS` in `src/triagent/config.py`)
+and is always used. The `FEEDS` repo variable (**Settings → Secrets and
+variables → Actions → Variables**) only **adds** sources on top of it; it no
+longer replaces the list. Leaving it blank is fine.
 
-```
-220triathlon.com/feed/atom, atriathletesdiary.com/blog/feed, dcrainmaker.com/feed, marathonsandmotivation.com/feed, t3-triathlon.com/feed
-```
+That changed on 2026-12-20. As a replacement, a `FEEDS` value set once kept
+production on an old list while the code's list moved on. By 16 and 19 Dec
+every story those feeds could reach had already been posted, and the build
+failed with *"no unused triathlon news found in any time window"*. A post
+spends 3–5 stories, and `220triathlon.com/feed/atom` carries only its 10
+newest, so it could not keep up alone.
 
-Every one of those was probed and returned dated entries. Bare domains are
-fine — the scheme is added automatically.
+Built-in as of 2026-12-20, probed from GitHub's runners. The counts are
+stories not yet posted within 10 / 30 days:
 
-Removed from the previous value, with the reason:
+| Feed | Newest | Unposted 10d / 30d |
+|---|---|---|
+| `www.slowtwitch.com/feed` | 2.6h | 10 / 10 |
+| `www.triathlete.com/feed/` | 56h | 9 / 20 |
+| `www.220triathlon.com/feed` (42 entries; replaces `/feed/atom`, which has 10) | 9.6h | 3 / 7 |
+| `www.trainingpeaks.com/feed/` | 121h | 1 / 3 |
+| `atriathletesdiary.com/blog/feed` | 112h | 0 / 0 |
+| `dcrainmaker.com/feed` | 267h | 0 / 0 |
+| `marathonsandmotivation.com/feed` | 305h | 0 / 0 |
+| `t3-triathlon.com/feed` | 409h | 0 / 0 |
+
+Live but left out: `swimswam.com/feed/` (swimming, not triathlon) and
+`tri-mag.de/feed` (German). Add either through `FEEDS` if you want them.
+
+Entries in the current `FEEDS` value that do nothing:
+`https://www.tri247.com/feed` (403 to GitHub's runners) and
+`api.triathlon.org/v1/news` (needs `WORLD_TRIATHLON_API_KEY`, see below).
+Each costs one warning line per run and nothing else.
+
+Removed from the variable's earlier value, with the reason:
 
 | Dropped | Why |
 |---|---|
@@ -90,10 +115,9 @@ Removed from the previous value, with the reason:
 | `tri247.com/feed` | 403 on both the bare and `www.` host |
 | `triathlon.org/news` | serves HTML advertising no feed |
 
-Three of the five kept feeds are themselves slow (6–9 days), so they only
-surface once the window widens. `220triathlon.com/feed/atom` is doing most of
-the work. **Adding live news sources is the highest-value change available to
-this project** — more than any code change left.
+The pool still runs only a few days ahead of what the posts consume. **Adding
+live news sources is the highest-value change available to this project**,
+more than any code change left.
 
 ### Qualifying new feeds before they go live
 
@@ -115,7 +139,7 @@ candidates worth adding to FEEDS:
   https://triathlete.com/feed/ (10 entries, newest 3.1h old)
 ```
 
-Copy the winners into `FEEDS`. Anything not listed there either failed or had
+Copy the winners into `FEEDS` (or into `DEFAULT_FEEDS`). Anything not listed there either failed or had
 nothing within ten days.
 
 For World Triathlon, see the next section — it has no feed and is handled by a

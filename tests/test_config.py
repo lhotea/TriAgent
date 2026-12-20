@@ -243,12 +243,36 @@ class TestFeedUrlNormalization:
         from triagent.config import Settings
 
         monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
-        monkeypatch.setenv("FEEDS", "dcrainmaker.com/feed, 220triathlon.com/feed/atom")
+        monkeypatch.setenv("FEEDS", "example.com/feed, tri.example/feed/atom")
         s = Settings.from_env()
-        assert s.feeds == [
-            "https://dcrainmaker.com/feed",
-            "https://220triathlon.com/feed/atom",
+        assert s.feeds[-2:] == [
+            "https://example.com/feed",
+            "https://tri.example/feed/atom",
         ]
+
+    def test_feeds_env_adds_to_defaults_rather_than_replacing_them(self, monkeypatch):
+        """A FEEDS value set once must not pin production to an old list.
+
+        As a replacement it did exactly that: the defaults were corrected in
+        code while the variable kept every run on feeds that had run dry, and
+        the build failed with "no unused triathlon news found".
+        """
+        from triagent.config import DEFAULT_FEEDS, Settings
+
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+        # One entry repeats a default, bare-domain style; one is new.
+        repeated = DEFAULT_FEEDS[0].removeprefix("https://")
+        monkeypatch.setenv("FEEDS", f"{repeated}, extra.example/feed")
+        s = Settings.from_env()
+        assert s.feeds == [*DEFAULT_FEEDS, "https://extra.example/feed"]
+
+    def test_unset_or_blank_feeds_env_means_defaults(self, monkeypatch):
+        from triagent.config import DEFAULT_FEEDS, Settings
+
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+        # GitHub Actions substitutes "" for an unset vars.FEEDS.
+        monkeypatch.setenv("FEEDS", "")
+        assert Settings.from_env().feeds == DEFAULT_FEEDS
 
 
 class TestPerModeConfigRequirements:
