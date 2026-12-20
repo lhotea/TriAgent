@@ -1,0 +1,39 @@
+name: feedprobe-temp
+# Throwaway verification: runs the build's news-selection step with the fixed
+# code, production's FEEDS value and the live ledger. Stops before Claude.
+on: push
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - run: |
+          mkdir -p assets
+          git fetch origin gh-pages
+          git show origin/gh-pages:posted.json > assets/posted.json
+      - name: Select news exactly as build() does
+        env:
+          FEEDS: ${{ vars.FEEDS }}
+        run: |
+          python - <<'PY'
+          import logging
+          logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+          from triagent.agent import HISTORY_PATH
+          from triagent.config import Settings
+          from triagent.history import load_used
+          from triagent.news import fetch_recent_widening, prioritize
+          s = Settings.from_env()
+          print("feeds used:", s.feeds)
+          used = load_used(HISTORY_PATH)
+          items = fetch_recent_widening(s.feeds, per_feed_limit=10, exclude=set(used), min_items=3)
+          top = prioritize(items)[:12]
+          for i in top:
+              print(f"  {i.age_hours():6.1f}h  [{i.source}] {i.title[:80]}")
+          print(f"RESULT: {len(items)} unused item(s) available; build needs 3")
+          raise SystemExit(0 if len(items) >= 3 else 1)
+          PY
