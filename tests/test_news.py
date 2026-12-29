@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from unittest.mock import MagicMock, patch
 
+import feedparser
 import pytest
 
 from triagent.news import _clean, fetch_recent
@@ -303,6 +304,43 @@ class TestWideningFetch:
 
         assert mock_fetch.call_args_list[0].kwargs["max_age_hours"] == 12
         assert mock_fetch.call_args_list[1].kwargs["max_age_hours"] == 48
+
+
+class TestWideningFetchesOnce:
+    """Each feed is downloaded once per run, however many windows are tried."""
+
+    def test_each_feed_requested_once_across_windows(self):
+        from triagent.news import fetch_recent_widening
+
+        calls = []
+
+        def fake_resolved(url):
+            calls.append(url)
+            if url == "https://bad/feed":
+                raise RuntimeError("403 Client Error: Forbidden")
+            return feedparser.parse(RSS_EMPTY), url
+
+        with patch("triagent.news._fetch_feed_resolved", side_effect=fake_resolved):
+            out = fetch_recent_widening(
+                ["https://ok/feed", "https://bad/feed"], windows=(36, 96, 240)
+            )
+
+        assert out == []
+        # Three windows, two feeds — and still one request each. The failure
+        # is remembered too, so a blocked feed is not retried every window.
+        assert sorted(calls) == ["https://bad/feed", "https://ok/feed"]
+
+    def test_widened_window_still_sees_older_items(self, fake_now):
+        """Reusing the download must not reuse the first window's filtering."""
+        from triagent.news import fetch_recent_widening
+
+        with patch("triagent.news.requests.get", return_value=_mock_resp(RSS_FEED_OK)) as get:
+            out = fetch_recent_widening(
+                ["http://test/feed"], windows=(0.001, 10_000), min_items=1
+            )
+
+        assert len(out) == 2
+        assert get.call_count == 1
 
 
 class TestFeedHeaders:
