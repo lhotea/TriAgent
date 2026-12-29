@@ -98,7 +98,8 @@ Live but left out: `swimswam.com/feed/` (swimming, not triathlon) and
 
 Entries in the current `FEEDS` value that do nothing:
 `https://www.tri247.com/feed` (403 to GitHub's runners) and
-`api.triathlon.org/v1/news` (needs `WORLD_TRIATHLON_API_KEY`, see below).
+`api.triathlon.org/v1/news` (not a real endpoint: 404 even with a key. Use
+`api.triathlon.org/v1/events`, see below).
 Each costs one warning line per run and nothing else.
 
 Removed from the variable's earlier value, with the reason:

@@ -30,6 +30,7 @@ jobs:
       - name: Probe every feed
         env:
           FEEDS: ${{ vars.FEEDS }}
+          WORLD_TRIATHLON_API_KEY: ${{ secrets.WORLD_TRIATHLON_API_KEY }}
           EXTRA_FEEDS: ${{ inputs.extra_feeds }}
         run: python -m triagent --mode feedcheck
 
