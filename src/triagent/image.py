@@ -798,3 +798,112 @@ def render_reel_frame(
     img.save(out_path, format="PNG", optimize=True)
     log.info("rendered reel frame to %s", out_path)
     return out_path
+
+
+# Reels put the username, caption and audio over the bottom of the frame and the
+# action buttons down the right-hand side. Text there is covered on a phone.
+REEL_SAFE_TOP = 270
+REEL_SAFE_BOTTOM = REEL_H - 440
+REEL_SAFE_RIGHT = 150
+
+
+def _beat_seconds(text: str) -> float:
+    """Long enough to read once, no longer: about three and a half words a second."""
+    return round(min(5.0, max(2.0, 0.6 + len(text.split()) / 3.5)), 1)
+
+
+def _render_beat(
+    base: Image.Image,
+    out_path: Path,
+    *,
+    text: str,
+    kicker: str,
+    note: str,
+    index: int,
+    total: int,
+    emphasis: str = "",
+    caps: bool = False,
+) -> Path:
+    img = base.copy()
+    draw = ImageDraw.Draw(img)
+    width = REEL_W - MARGIN - REEL_SAFE_RIGHT
+
+    # Progress segments: a viewer who can see the end is close stays for it.
+    gap = 10
+    seg = (width - gap * (total - 1)) / total
+    for i in range(total):
+        x = MARGIN + i * (seg + gap)
+        draw.rectangle(
+            [x, REEL_SAFE_TOP, x + seg, REEL_SAFE_TOP + 7],
+            fill=ACCENT if i <= index else (70, 74, 80),
+        )
+    draw.text(
+        (MARGIN, REEL_SAFE_TOP + 36), kicker, fill=ACCENT, font=_load_font(34, bold=True)
+    )
+
+    top, bottom = REEL_SAFE_TOP + 120, REEL_SAFE_BOTTOM - 80
+    shown = text.upper() if caps else text
+    lead = 1.0 if caps else 1.15
+    for size in range(150 if caps else 104, 43, -4):
+        font = _load_font(size, bold=True, condensed=True)
+        split = _split_long_words(draw, shown, font, width)
+        lines = _wrap(draw, split, font, width)
+        line_h = int(size * lead)
+        # Never break a word just to set it larger.
+        whole = split.split() == shown.split()
+        if len(lines) * line_h <= bottom - top and (whole or size <= 60):
+            break
+
+    y = top + max(0, (bottom - top - len(lines) * line_h) // 2)
+    _draw_two_tone(
+        draw, split.split(), _emphasis_words(split, emphasis), font,
+        x=MARGIN, y=y, max_width=width, line_height=line_h, max_lines=len(lines),
+    )
+    if note:
+        fitted, note_font = _fit_one_line(draw, note, width, start=30)
+        draw.text((MARGIN, REEL_SAFE_BOTTOM - 40), fitted, fill=TEXT, font=note_font)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, format="PNG", optimize=True)
+    return out_path
+
+
+def render_reel_beats(
+    brief: DailyBrief,
+    brand_name: str,
+    out_dir: Path,
+    stem: str,
+    background: Path | None = None,
+) -> list[tuple[Path, float]]:
+    """One story told in beats: hook, each fact, what it means.
+
+    Returns (frame, seconds) in order, or [] when the brief has no takeaways, in
+    which case the caller falls back to the older slides.
+
+    Reels are ranked first on whether people keep watching, then on whether they
+    send the video to someone. So the opening frame is the hook and nothing else
+    (it used to list three headlines, which gives the story away), one fact
+    appears at a time, and the last beat asks for a send rather than a bio tap.
+    """
+    if not _has_details(brief):
+        return []
+
+    facts = [t.strip() for t in brief.takeaways if (t or "").strip()][:3]
+    source = (brief.headlines[0].source if brief.headlines else "").strip()
+    credit = f"SOURCE: {source.upper()}" if source else ""
+    beats = [dict(text=brief.hook.strip(), kicker=brand_name.upper(), note="", caps=True,
+                  emphasis=getattr(brief, "hook_emphasis", "") or "")]
+    beats += [dict(text=f, kicker=brand_name.upper(), note=credit) for f in facts]
+    if _has_meaning(brief):
+        beats.append(dict(text=brief.implication.strip(), kicker="WHAT IT MEANS FOR YOU",
+                          note="SEND THIS TO A TRAINING PARTNER"))
+
+    base = _background((REEL_W, REEL_H), background)
+    out = []
+    for i, beat in enumerate(beats):
+        path = _render_beat(
+            base, out_dir / f"{stem}-{i + 1}.png", index=i, total=len(beats), **beat
+        )
+        out.append((path, _beat_seconds(beat["text"])))
+    log.info("rendered %d reel beats, %.1fs", len(out), sum(s for _, s in out))
+    return out

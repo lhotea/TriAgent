@@ -288,7 +288,16 @@ With no photo the layout collapses (a 58% black band above the headline just
 reads as empty), so the card switches to a headline-led composition using the
 full canvas.
 
-Posts are **carousels of 3 slides** by default, all about the one lead story.
+Posts are **Reels** by default (`render_reel_beats`): the hook alone, one beat per
+fact, then what it means with an ask to send it on. Followers saw almost all of the
+carousels' views while Reels reached strangers, and a new account has no followers to
+show a carousel to. Text keeps clear of the bottom 440px and right 150px, which
+Instagram covers with its own controls.
+
+Before posting, the token's username must equal `BRAND_HANDLE`: the token decides
+where a post lands, and the channel moved off its owner's personal profile.
+
+`POST_FORMAT=carousel` gives **3 slides**, all about the one lead story.
 Slide 1 is the lead — photo band plus the two-tone hook. Slide 2 states its facts
 (`takeaways`, numbered, with the publication credited). Slide 3 says what it
 means for the reader (`implication`) and its footer asks for a save or a send to a

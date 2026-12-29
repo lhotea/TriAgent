@@ -37,11 +37,9 @@ log = logging.getLogger(__name__)
 DEFAULT_TZ = "Europe/Zurich"
 DEFAULT_PUBLISH_AT = "19:00"
 
-# Wednesday, Friday, Saturday. Sunday, Monday and Tuesday are when this
-# account's followers are most active, and the posts that have earned reactions
-# were the ones made by hand — so those evenings are left for them rather than
-# spent on automated cards.
-DEFAULT_POST_DAYS = "Wed,Fri,Sat"
+# Every day. The channel has its own account, so there are no hand-made posts to
+# leave evenings free for, and a new account learns what works by posting.
+DEFAULT_POST_DAYS = "daily"
 
 # The longest a run will sleep. A GitHub-hosted job is killed at 6h, and the run
 # still has setup, a build and a publish around the wait (each capped by its own

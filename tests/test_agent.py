@@ -23,6 +23,7 @@ def mock_settings():
     s.feeds = ["http://test/feed"]
     s.model = "claude-opus-4-7"
     s.max_headlines = 6
+    s.carousel_slides = 3
     # image_path is a MagicMock so we can patch .with_name / .name / .exists
     s.image_path = MagicMock()
     s.image_path.name = "daily.png"
@@ -130,6 +131,7 @@ class TestPublishFromBuild:
         mock_settings.image_path.with_name.return_value = mock_caption_path
 
         mock_publisher = MagicMock()
+        mock_publisher.whoami.return_value = {"username": "testbrand"}
         mock_publisher.publish.return_value = "media_123"
 
         with (
@@ -168,6 +170,7 @@ class TestRun:
     def test_run_full_mode_publishes(self, mock_settings, sample_news_items, sample_brief):
         """run(dry_run=False) builds and publishes."""
         mock_publisher = MagicMock()
+        mock_publisher.whoami.return_value = {"username": "testbrand"}
         mock_publisher.publish.return_value = "media_456"
 
         mock_caption_path = MagicMock()
@@ -347,6 +350,7 @@ def _build(settings, items, brief, tag):
 def _publish(settings):
     """publish_from_build() with Instagram replaced; returns the slide URLs it was given."""
     with patch("triagent.agent.InstagramPublisher") as pub:
+        pub.return_value.whoami.return_value = {"username": "x"}
         pub.return_value.publish_carousel.return_value = "media-1"
         publish_from_build(settings)
     return pub.return_value.publish_carousel.call_args.kwargs["image_urls"]
@@ -447,8 +451,81 @@ class TestAssetTags:
             patch("triagent.agent.InstagramPublisher") as pub,
         ):
             summ.return_value.build_brief.return_value = sample_brief
+            pub.return_value.whoami.return_value = {"username": "x"}
             pub.return_value.publish_carousel.return_value = "media-1"
             result = run(real_settings)
         urls = pub.return_value.publish_carousel.call_args.kwargs["image_urls"]
         assert all("2026-10-23-110000" in u for u in urls)
         assert result.tag == "2026-10-23-110000" and result.media_id == "media-1"
+
+
+class TestRightAccount:
+    """The token decides where a post lands. It must be the account BRAND_HANDLE names."""
+
+    def _publisher(self, username):
+        pub = MagicMock()
+        pub.whoami.return_value = {"username": username}
+        return pub
+
+    def test_a_mismatch_is_refused_and_names_both(self):
+        from triagent.agent import _require_configured_account
+
+        with pytest.raises(RuntimeError, match="@arnaudlhote.*@thetribrief"):
+            _require_configured_account(self._publisher("arnaudlhote"), "@thetribrief")
+
+    def test_case_and_at_sign_do_not_matter(self):
+        from triagent.agent import _require_configured_account
+
+        _require_configured_account(self._publisher("TheTriBrief"), " thetribrief ")
+
+    def test_nothing_is_published_on_a_mismatch(
+        self, real_settings, sample_news_items, sample_brief
+    ):
+        _build(real_settings, sample_news_items, sample_brief, "2026-10-23-110000")
+        with patch("triagent.agent.InstagramPublisher") as pub:
+            pub.return_value.whoami.return_value = {"username": "someone_else"}
+            with pytest.raises(RuntimeError, match="not posting"):
+                publish_from_build(real_settings)
+        pub.return_value.publish_carousel.assert_not_called()
+
+
+class TestReelPost:
+    def _reel(self, real_settings):
+        import dataclasses
+
+        return dataclasses.replace(real_settings, post_format="reel")
+
+    def test_beats_drive_the_video_and_the_cover_is_the_opening_frame(
+        self, real_settings, sample_news_items, sample_brief, tmp_path
+    ):
+        settings = self._reel(real_settings)
+        with patch("triagent.agent.build_slideshow") as encode:
+            encode.side_effect = lambda frames, out, **k: out.write_bytes(b"mp4")
+            _build(settings, sample_news_items, sample_brief, "2026-10-23-110000")
+        frames, seconds = encode.call_args.args[0], encode.call_args.kwargs["seconds_per_slide"]
+        assert len(frames) == len(seconds) == 5  # hook, three facts, what it means
+        cover = tmp_path / "daily-2026-10-23-110000-cover.png"
+        assert cover.read_bytes() == frames[0].read_bytes()
+
+        with patch("triagent.agent.InstagramPublisher") as pub:
+            pub.return_value.whoami.return_value = {"username": "x"}
+            pub.return_value.publish_reel.return_value = "m"
+            publish_from_build(settings)
+        assert pub.return_value.publish_reel.call_args.kwargs["cover_url"].endswith(cover.name)
+
+    def test_only_the_story_shown_is_marked_used(
+        self, real_settings, sample_news_items, sample_brief, tmp_path
+    ):
+        import json
+
+        heads = [
+            h.model_copy(update={"source_url": i.url})
+            for h, i in zip(sample_brief.headlines, sample_news_items)
+        ]
+        brief = sample_brief.model_copy(update={"headlines": heads})
+        _build(real_settings, sample_news_items, brief, "2026-10-23-110000")
+        assert list(json.loads((tmp_path / "pending.json").read_text())) == [heads[0].source_url]
+
+        older = brief.model_copy(update={"takeaways": []})  # shows three stories
+        _build(real_settings, sample_news_items, older, "2026-10-23-110001")
+        assert len(json.loads((tmp_path / "pending.json").read_text())) == 3

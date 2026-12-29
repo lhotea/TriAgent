@@ -75,7 +75,7 @@ the full URL as `{PUBLIC_IMAGE_BASE_URL}/daily.png`.
 ## Scheduling
 
 A GitHub Actions workflow (`.github/workflows/daily-post.yml`) builds the post
-early on the days named in `POST_DAYS` (default Wed, Fri, Sat), then holds until
+early on the days named in `POST_DAYS` (default every day), then holds until
 `PUBLISH_AT` (default 19:00 Zurich time) before publishing. The cron line is
 only a start signal — GitHub starts scheduled runs hours late, so it is set well
 before the posting time. See SETUP.md §10. Add these repo secrets:

@@ -13,6 +13,7 @@ from .image import (
     REEL_W,
     pick_background,
     render_card,
+    render_reel_beats,
     render_slides,
 )
 from .imagery import resolve_background
@@ -155,6 +156,28 @@ def _stories_for_page(brief, items) -> list:
     return stories[:6]
 
 
+def _require_configured_account(publisher: InstagramPublisher, brand_handle: str) -> None:
+    """Refuse to post unless the token belongs to the account in BRAND_HANDLE.
+
+    The token decides where a post lands; the handle is only text on it. Moving
+    the channel to its own account changes them separately, and any gap between
+    the two steps would put the channel's posts on the owner's personal profile.
+    """
+    expected = brand_handle.strip().lstrip("@").lower()
+    if not expected:
+        return
+    actual = str(publisher.whoami().get("username") or "").lower()
+    if actual != expected:
+        raise RuntimeError(
+            f"IG_ACCESS_TOKEN belongs to @{actual or 'unknown'} but BRAND_HANDLE is "
+            f"@{expected}; not posting. Update whichever one is out of date."
+        )
+
+
+def _cover_name(tag: str | None) -> str:
+    return f"{dated_name('daily', '', tag)}-cover.png"
+
+
 def _do_publish(
     settings: Settings, image_url: str, caption: str, tag: str | None = None
 ) -> str:
@@ -163,6 +186,7 @@ def _do_publish(
     publisher = InstagramPublisher(
         ig_user_id=settings.ig_user_id, access_token=settings.ig_access_token
     )
+    _require_configured_account(publisher, settings.brand_handle)
 
     if settings.post_format == "carousel":
         urls = [
@@ -178,9 +202,11 @@ def _do_publish(
         video_url = _asset_url(settings, dated_name("daily", ".mp4", tag))
         log.info("waiting for video URL to be reachable: %s", video_url)
         publisher.wait_for_image(video_url)
-        # Cover frame is the still card, so the feed thumbnail matches the post.
+        # The 9:16 opening frame: the 4:5 card would be cropped in the Reels tab.
+        cover_url = _asset_url(settings, _cover_name(tag))
+        publisher.wait_for_image(cover_url)
         return publisher.publish_reel(
-            video_url=video_url, caption=caption, cover_url=image_url
+            video_url=video_url, caption=caption, cover_url=cover_url
         )
 
     log.info("waiting for image URL to be reachable: %s", image_url)
@@ -260,15 +286,28 @@ def build(settings: Settings) -> RunResult:
         # Sequence the same slides into video. Instagram allows audio on video
         # only, so this is the only way a post carries several stories AND
         # music — a carousel of images is always silent.
-        frames = render_slides(
+        beats = render_reel_beats(
             brief,
             brand_name=settings.brand_name,
             out_dir=settings.image_path.parent,
-            stem="reel_frame",
+            stem="reel_beat",
             background=background,
-            count=settings.carousel_slides,
-            size=(REEL_W, REEL_H),
         )
+        if beats:
+            frames = [path for path, _ in beats]
+            seconds: float | list[float] = [s for _, s in beats]
+        else:
+            frames = render_slides(
+                brief,
+                brand_name=settings.brand_name,
+                out_dir=settings.image_path.parent,
+                stem="reel_frame",
+                background=background,
+                count=settings.carousel_slides,
+                size=(REEL_W, REEL_H),
+            )
+            seconds = settings.reel_seconds
+        settings.image_path.with_name(_cover_name(tag)).write_bytes(frames[0].read_bytes())
         audio = (
             Path(settings.reel_audio)
             if settings.reel_audio
@@ -278,7 +317,7 @@ def build(settings: Settings) -> RunResult:
             frames,
             settings.image_path.with_name("daily.mp4"),
             audio_path=audio,
-            seconds_per_slide=settings.reel_seconds,
+            seconds_per_slide=seconds,
         )
 
     caption = assemble_caption(
@@ -292,7 +331,15 @@ def build(settings: Settings) -> RunResult:
 
     # Pending, not committed: publishing can still fail, and burning stories on
     # a run that never posted would quietly shrink the pool for nothing.
-    used_urls = {h.source_url for h in brief.headlines if h.source_url}
+    spent = brief.headlines
+    if brief.takeaways and (
+        settings.post_format == "reel" or settings.carousel_slides <= 3
+    ):
+        # Every slide is the lead story, so only the lead is spent. Marking the
+        # runners-up too used 3-5 stories a post for one shown, which is what ran
+        # the pool dry in October and December.
+        spent = brief.headlines[:1]
+    used_urls = {h.source_url for h in spent if h.source_url}
     write_pending(PENDING_PATH, [i for i in top_items if i.url in used_urls])
 
     # Dated copies are what actually get published; the undated names stay for

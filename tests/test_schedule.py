@@ -22,9 +22,9 @@ def utc(*args) -> dt.datetime:
 
 class TestParsePostDays:
     def test_blank_and_none_use_the_default(self):
-        assert sch.parse_post_days(None) == ("Wed", "Fri", "Sat")
-        assert sch.parse_post_days("") == ("Wed", "Fri", "Sat")
-        assert sch.parse_post_days("   ") == ("Wed", "Fri", "Sat")
+        assert sch.parse_post_days(None) == sch.WEEKDAYS
+        assert sch.parse_post_days("") == sch.WEEKDAYS
+        assert sch.parse_post_days("   ") == sch.WEEKDAYS
 
     def test_unset_github_variable_is_an_empty_string(self):
         """GitHub substitutes '' for an unset vars.X, so '' must mean 'default'."""
@@ -133,9 +133,9 @@ class TestDecide:
         assert not d.post
         assert "Mon" in d.reason and "skipping" in d.reason
 
-    def test_default_days_leave_sunday_monday_tuesday_free(self):
-        for day, expected in ((18, False), (19, False), (20, False), (21, True), (23, True), (24, True)):
-            assert sch.decide(self.SCHEDULED, now=utc(2026, 10, day, 11, 0)).post is expected
+    def test_the_default_is_every_day(self):
+        for day in range(18, 25):
+            assert sch.decide(self.SCHEDULED, now=utc(2026, 10, day, 11, 0)).post
 
     def test_blank_vars_fall_back_to_defaults(self):
         env = {**self.SCHEDULED, "POST_DAYS": "", "POST_TZ": "", "PUBLISH_AT": ""}

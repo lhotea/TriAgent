@@ -24,7 +24,7 @@ on:
     # The minute is off :00 on purpose: GitHub documents the top of the hour as
     # the busiest time to be scheduled.
     #
-    # Which days post is POST_DAYS (default Wed,Fri,Sat), a repository variable,
+    # Which days post is POST_DAYS (default daily), a repository variable,
     # so changing it needs no edit to this file.
     - cron: "17 11 * * *"
   workflow_dispatch:
@@ -174,7 +174,7 @@ jobs:
           AFFILIATE_URLS: ${{ secrets.AFFILIATE_URLS }}
           BRAND_HANDLE: ${{ vars.BRAND_HANDLE }}
           BRAND_NAME: ${{ vars.BRAND_NAME }}
-          POST_FORMAT: ${{ vars.POST_FORMAT || 'carousel' }}
+          POST_FORMAT: ${{ vars.POST_FORMAT || 'reel' }}
           CAROUSEL_SLIDES: ${{ vars.CAROUSEL_SLIDES }}
           REEL_AUDIO: ${{ vars.REEL_AUDIO }}
           REEL_SECONDS: ${{ vars.REEL_SECONDS }}
@@ -244,7 +244,7 @@ jobs:
           AFFILIATE_URLS: ${{ secrets.AFFILIATE_URLS }}
           BRAND_HANDLE: ${{ vars.BRAND_HANDLE }}
           BRAND_NAME: ${{ vars.BRAND_NAME }}
-          POST_FORMAT: ${{ vars.POST_FORMAT || 'carousel' }}
+          POST_FORMAT: ${{ vars.POST_FORMAT || 'reel' }}
           CAROUSEL_SLIDES: ${{ vars.CAROUSEL_SLIDES }}
         run: python -m triagent --mode publish
 

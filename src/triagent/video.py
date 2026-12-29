@@ -86,6 +86,7 @@ def build_reel_command(
     # zoompan operates per output frame; 'z' ramps across the clip. The scale
     # up front is what keeps the zoom from stepping visibly — zoompan samples
     # from the upscaled source rather than the 1080-wide original.
+    # The still is a single input frame: zoompan emits `d` frames per frame it is given.
     vf = (
         f"scale={REEL_W * 4}:{REEL_H * 4},"
         f"zoompan=z='min(1.08,1+0.08*on/{total_frames})'"
@@ -93,7 +94,7 @@ def build_reel_command(
         f"format=yuv420p"
     )
 
-    cmd: list[str] = ["ffmpeg", "-y", "-loop", "1", "-t", str(duration), "-i", str(frame_path)]
+    cmd: list[str] = ["ffmpeg", "-y", "-i", str(frame_path)]
 
     if audio_path is not None:
         cmd += ["-i", str(audio_path)]
@@ -120,7 +121,7 @@ def build_slideshow_command(
     out_path: Path,
     *,
     audio_path: Path | None = None,
-    seconds_per_slide: float = 4.0,
+    seconds_per_slide: float | list[float] = 4.0,
     fps: int = 30,
 ) -> list[str]:
     """ffmpeg argv for a Reel that steps through several slides with audio.
@@ -131,18 +132,30 @@ def build_slideshow_command(
 
     Each slide gets its own gentle zoom so the video never looks like a static
     JPEG someone uploaded by mistake.
+
+    ``seconds_per_slide`` may be a list, one duration per slide: a three-word
+    beat held as long as a full sentence is where viewers leave.
     """
-    per = max(1.0, seconds_per_slide)
-    frames = int(per * fps)
+    if isinstance(seconds_per_slide, (int, float)):
+        durations = [float(seconds_per_slide)] * len(slides)
+    else:
+        durations = [float(s) for s in seconds_per_slide]
+        if len(durations) != len(slides):
+            raise ValueError(f"{len(slides)} slides but {len(durations)} durations")
+    durations = [max(1.0, d) for d in durations]
 
     cmd: list[str] = ["ffmpeg", "-y"]
+    # Each still is ONE input frame. zoompan emits its `d` frames for every frame it
+    # is given, so looping the input multiplied the length by the loop count: a
+    # 24-second Reel ran until the music stopped at 58, all of it on slide one.
     for slide in slides:
-        cmd += ["-loop", "1", "-t", f"{per}", "-i", str(slide)]
+        cmd += ["-i", str(slide)]
     if audio_path is not None:
         cmd += ["-i", str(audio_path)]
 
     parts = []
-    for i in range(len(slides)):
+    for i, per in enumerate(durations):
+        frames = int(per * fps)
         parts.append(
             f"[{i}:v]scale={REEL_W * 2}:{REEL_H * 2},"
             f"zoompan=z='min(1.06,1+0.06*on/{frames})'"
@@ -152,7 +165,7 @@ def build_slideshow_command(
     parts.append(f"{concat_inputs}concat=n={len(slides)}:v=1:a=0,format=yuv420p[v]")
     cmd += ["-filter_complex", ";".join(parts), "-map", "[v]"]
 
-    total = per * len(slides)
+    total = sum(durations)
     if audio_path is not None:
         cmd += [
             "-map", f"{len(slides)}:a",
@@ -176,7 +189,7 @@ def build_slideshow(
     out_path: Path,
     *,
     audio_path: Path | None = None,
-    seconds_per_slide: float = 4.0,
+    seconds_per_slide: float | list[float] = 4.0,
 ) -> Path:
     """Encode the multi-slide Reel. Raises FFmpegMissing without ffmpeg."""
     if not slides:

@@ -187,10 +187,20 @@ leads the post, unless it is trivial housekeeping with no consequence for \
 athletes. Those items are listed first in the input and marked, so you will not \
 have to hunt for them.
 
-Favour stories that make a reader see themselves: age-group drama, training decisions \
-with a real tradeoff, gear that changes outcomes, pro rivalries, rule changes people \
-will argue about. Avoid sponsorship announcements and minor product news — nobody \
-argues about those, and arguments are reach.
+Pick in this order. It comes from how this channel's first 109 posts did against its \
+own average at the time:
+
+1. One person and an improbable thing they did or that happened to them. "She learned to \
+swim at 47. Then she finished a 70.3." Age-groupers count as much as pros.
+2. The awkward question athletes ask each other but not their coach: the body, sex, \
+illness, fear, quitting.
+3. A situation with two defensible answers: when should a race cancel the swim, when \
+should an official pull a struggling athlete.
+4. A result, but only for what happened to someone in it, never for the finishing order.
+
+These reached well below average, so use them only when there is nothing else: product \
+launches, prices and discounts, race calendars and how-to-watch notices, year-in-review \
+lists, sponsorship announcements.
 
 Saves and sends outweigh likes. A story that gives the reader something to keep or to \
 forward to a training partner beats one that is merely interesting.

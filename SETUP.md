@@ -369,6 +369,24 @@ stories the post promises.
 
 ---
 
+## 5c. Moving the channel to another account
+
+Where a post lands is decided by the **token**, not by `BRAND_HANDLE`. The bot
+checks that they agree before every post and refuses if they don't, so a half-done
+move stops posting rather than putting a post on the wrong profile. In order:
+
+1. Create the account and switch it to **Professional → Creator**.
+2. Add it as an Instagram Tester (5.3), accept the invite, generate its token (5.4).
+3. Replace the secrets `IG_USER_ID` and `IG_ACCESS_TOKEN`.
+4. Set the variables `BRAND_HANDLE` and `BRAND_NAME`.
+5. On the `gh-pages` branch, rename `insights.csv` (and `account.csv` if present) to
+   `archive-<old handle>-…csv`, so the new account starts its own history.
+   Leave `posted.json`: it stops old stories being told again.
+6. Run **daily-post** by hand and check where it landed.
+
+Old posts stay where they are. The API cannot delete or move them; archive them in
+the app if you want them off the old profile.
+
 ## 6. Token auto-refresh
 
 Without this, publishing dies ~60 days after setup.
@@ -417,12 +435,17 @@ post. That is what `POST_FORMAT=reel` now produces.
 |---|---|
 | `POST_FORMAT` | `reel` |
 | `REEL_AUDIO` | optional — pins one file instead of rotating `assets/music/` |
-| `REEL_SECONDS` | seconds **per slide** (default 4) |
+| `REEL_SECONDS` | seconds per slide, fallback layout only (default 8) |
 
-`POST_FORMAT` defaults to `carousel` (3 slides). Set `image` for a single card,
-or `reel` for video. `CAROUSEL_SLIDES` overrides the slide count (2-10).
+The workflow posts a `reel` by default. Set `POST_FORMAT` to `carousel` (3 slides,
+`CAROUSEL_SLIDES` overrides it, 2-10) or `image` for a single card.
 
-The three slides all belong to the one lead story: slide 1 is the hook, slide 2
+A Reel is one story in beats: the hook alone, each fact, then what it means and an
+ask to send it to a training partner, about 20 seconds. Each beat stays up as long
+as it takes to read, so `REEL_SECONDS` only applies to the older slide layout, used
+when the model returns no facts.
+
+In a carousel, the three slides all belong to the one lead story: slide 1 is the hook, slide 2
 its facts (with the publication credited), slide 3 what it means for an
 age-group triathlete, with a footer asking the reader to save it or send it to a
 training partner. Slides beyond the third, if you ask for more, are the
@@ -602,16 +625,12 @@ and variables → Actions → Variables), all optional:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `POST_DAYS` | `Wed,Fri,Sat` | weekdays that post; `daily` for every day. A typo **fails the run** rather than silently meaning "never" or "every day" |
+| `POST_DAYS` | `daily` | weekdays that post, e.g. `Wed,Fri,Sat`, or `daily`. A typo **fails the run** rather than silently meaning "never" or "every day" |
 | `PUBLISH_AT` | `19:00` | 24-hour local time the post goes out |
 | `POST_TZ` | `Europe/Zurich` | time zone for the two above — daylight saving is handled |
 
-The defaults leave Sunday, Monday and Tuesday evenings free: in this account's
-Instagram Insights those are when followers are most active (18-21h Sun/Mon,
-21-00h Tue), and the posts that earned reactions were the ones made by hand.
-Look at *your* Insights → Audience → "Follower active times" and set
-`PUBLISH_AT` accordingly; the Wed-Sat peaks were not visible when the defaults
-were chosen.
+Look at your Insights → Audience → "Follower active times" once the account has
+followers, and set `PUBLISH_AT` to match.
 
 **The cron line is not the posting time.** GitHub starts scheduled runs late —
 measured over 47 posts here, a median of 3.0 hours, 4.8 at the 90th percentile
@@ -683,7 +702,7 @@ python -m triagent --mode full --dry-run
 | 5b | Link added to Instagram bio | Instagram app | ✅ or the CTA dead-ends |
 | 6 | `GH_PAT` | Secret | ✅ beyond 60 days |
 | 7 | `POST_FORMAT`, `REEL_AUDIO` | Variables | only for Reels |
-| 7 | `POST_DAYS`, `PUBLISH_AT`, `POST_TZ` | Variables | optional (defaults: Wed,Fri,Sat · 19:00 · Europe/Zurich) |
+| 7 | `POST_DAYS`, `PUBLISH_AT`, `POST_TZ` | Variables | optional (defaults: daily · 19:00 · Europe/Zurich) |
 | 8 | `PEXELS_API_KEY` | Secret | strongly recommended |
 | 8 | `IMAGE_GEN_API_KEY` | Secret | optional, paid |
 | 8 | `assets/backgrounds/*` | Repo | optional fallback |

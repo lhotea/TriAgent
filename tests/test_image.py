@@ -375,3 +375,37 @@ class TestSlideRobustness:
         pieces = _split_long_words(draw, word, font, 300).split()
         assert "".join(pieces) == word and len(pieces) > 1
         assert all(draw.textlength(piece, font=font) <= 300 for piece in pieces)
+
+
+class TestReelBeats:
+    def _beats(self, brief, out):
+        from triagent.image import render_reel_beats
+
+        return render_reel_beats(brief, "Brand", out, "beat")
+
+    def test_one_idea_per_beat_at_a_watchable_length(self, tmp_assets_dir, sample_brief):
+        beats = self._beats(sample_brief, tmp_assets_dir)
+        assert len(beats) == 2 + len(sample_brief.takeaways)
+        assert all(2 <= s <= 5 for _, s in beats)
+        assert sum(s for _, s in beats) <= 25
+
+    def test_no_takeaways_means_the_caller_falls_back(self, tmp_assets_dir, sample_brief):
+        assert self._beats(sample_brief.model_copy(update={"takeaways": []}), tmp_assets_dir) == []
+
+    def test_text_stays_out_from_under_instagrams_controls(self, tmp_assets_dir, sample_brief):
+        from PIL import Image
+
+        from triagent.image import REEL_H, REEL_SAFE_BOTTOM, REEL_SAFE_RIGHT, REEL_W
+
+        brief = sample_brief.model_copy(update={
+            "hook": "An extraordinarily long hook " * 5,
+            "takeaways": ["https://example.com/" + "x" * 80, "word " * 40],
+            "implication": "word " * 60,
+        })
+        for path, _ in self._beats(brief, tmp_assets_dir):
+            with Image.open(path) as img:
+                assert img.size == (REEL_W, REEL_H)
+                grey = img.convert("L")
+                right = grey.crop((REEL_W - REEL_SAFE_RIGHT + 4, 0, REEL_W, REEL_H))
+                below = grey.crop((0, REEL_SAFE_BOTTOM + 10, REEL_W, REEL_H))
+                assert right.getextrema()[1] < 40 and below.getextrema()[1] < 40
