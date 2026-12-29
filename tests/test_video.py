@@ -6,6 +6,8 @@ directly; the actual encode is exercised in CI where ffmpeg is preinstalled.
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -57,11 +59,11 @@ class TestBuildReelCommand:
 
     def test_duration_is_honoured(self):
         cmd = build_reel_command(Path("f.png"), Path("o.mp4"), duration=12)
-        assert "12" in cmd
+        assert ":d=360:" in " ".join(cmd)
 
     def test_default_duration_used(self):
         cmd = build_reel_command(Path("f.png"), Path("o.mp4"))
-        assert str(DEFAULT_DURATION) in cmd
+        assert f":d={DEFAULT_DURATION * 30}:" in " ".join(cmd)
 
     def test_overwrites_existing_output(self):
         assert "-y" in build_reel_command(Path("f.png"), Path("o.mp4"))
@@ -142,7 +144,8 @@ class TestSlideshowCommand:
         from triagent.video import build_slideshow_command
 
         cmd = build_slideshow_command(self._slides(3), Path("o.mp4"))
-        assert cmd.count("-loop") == 3
+        assert cmd.count("-i") == 3
+        assert "-loop" not in cmd  # see TestRealLength
 
     def test_concatenates_all_slides(self):
         from triagent.video import build_slideshow_command
@@ -210,3 +213,55 @@ class TestSlideshowCommand:
         ):
             build_slideshow([tmp_path / "s.png"], out, audio_path=tmp_path / "no.mp3")
         assert "-an" in run.call_args[0][0]
+
+
+class TestDurations:
+    def test_one_duration_per_slide(self):
+        from triagent.video import build_slideshow_command
+
+        cmd = " ".join(build_slideshow_command(
+            [Path("a.png"), Path("b.png")], Path("o.mp4"), seconds_per_slide=[2.0, 4.0]
+        ))
+        assert ":d=60:" in cmd and ":d=120:" in cmd
+
+    def test_a_length_mismatch_is_refused(self):
+        from triagent.video import build_slideshow_command
+
+        with pytest.raises(ValueError, match="2 slides but 1"):
+            build_slideshow_command(
+                [Path("a.png"), Path("b.png")], Path("o.mp4"), seconds_per_slide=[2.0]
+            )
+
+
+@pytest.mark.skipif(
+    not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg"
+)
+class TestRealLength:
+    """The argv looked right for months while the video ran until the music stopped,
+    stuck on slide one. Only measuring an encoded file catches that."""
+
+    def _seconds(self, path):
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, check=True,
+        )
+        return float(out.stdout)
+
+    def _stills(self, tmp_path):
+        from PIL import Image
+
+        paths = []
+        for i, colour in enumerate(("red", "blue")):
+            paths.append(tmp_path / f"{i}.png")
+            Image.new("RGB", (108, 192), colour).save(paths[-1])
+        return paths
+
+    def test_slideshow_lasts_the_sum_of_its_slides(self, tmp_path):
+        from triagent.video import build_slideshow
+
+        out = build_slideshow(self._stills(tmp_path), tmp_path / "o.mp4", seconds_per_slide=[1.0, 2.0])
+        assert self._seconds(out) == pytest.approx(3.0, abs=0.2)
+
+    def test_single_still_reel_lasts_its_duration(self, tmp_path):
+        out = build_reel(self._stills(tmp_path)[0], tmp_path / "o.mp4", duration=1)
+        assert self._seconds(out) == pytest.approx(1.0, abs=0.2)
