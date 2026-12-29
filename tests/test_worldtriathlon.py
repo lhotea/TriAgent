@@ -1,13 +1,11 @@
 """Tests for the World Triathlon API adapter.
 
 triathlon.org serves an HTML page that advertises no feed, so the governing
-body — the source the post is meant to lead with — never reached a single
-post. Its news lives behind a JSON API instead.
+body never reached a single post. Its news lives behind a JSON API instead.
 
 The adapter normalises that JSON into the shape feedparser produces, so it
 enters the pipeline through the same door as every RSS source and inherits the
-age filter, the posted-story ledger, the per-source cap, source diversity and
-governing-body priority. Bolting on a second, parallel ingestion path is how
+age filter, the posted-story ledger, the per-source cap and source diversity. Bolting on a second, parallel ingestion path is how
 those filters get applied inconsistently, which is the bug class that produced
 the duplicate posts.
 
@@ -117,6 +115,7 @@ class TestToFeed:
         payload = {"data": [{
             "title": "t", "url": "https://triathlon.org/news/real-one",
             "slug": "ignored", "published_at": "2026-08-20 09:00:00",
+            "summary": "s",
         }]}
         assert to_feed(payload)["entries"][0]["link"] == (
             "https://triathlon.org/news/real-one"
@@ -129,24 +128,40 @@ class TestToFeed:
         in the post is a worse outcome than one fewer headline.
         """
         payload = {"data": [
-            {"title": "no way to link this", "news_id": 99,
+            {"title": "no way to link this", "news_id": 99, "summary": "s",
              "published_at": "2026-08-20 09:00:00"},
-            {"title": "fine", "slug": "fine", "published_at": "2026-08-20 09:00:00"},
+            {"title": "fine", "slug": "fine", "summary": "s",
+             "published_at": "2026-08-20 09:00:00"},
         ]}
         entries = to_feed(payload)["entries"]
         assert [e["title"] for e in entries] == ["fine"]
 
     def test_skips_items_with_no_title(self):
-        payload = {"data": [{"slug": "x", "published_at": "2026-08-20 09:00:00"}]}
+        payload = {"data": [{"slug": "x", "summary": "s", "published_at": "2026-08-20 09:00:00"}]}
         assert to_feed(payload)["entries"] == []
 
     def test_summary_falls_back_to_content(self):
         entry = to_feed(ENVELOPE)["entries"][1]
         assert "stacked" in entry["summary"]
 
+    @pytest.mark.parametrize("excerpt", [None, "", "  ", "<p>&nbsp;</p>"])
+    def test_skips_items_with_no_summary(self, excerpt):
+        """A bare headline gives the model nothing to state but guesses."""
+        payload = {"data": [
+            {"news_title": "bare", "news_slug": "bare", "news_excerpt": excerpt},
+            {"news_title": "full", "news_slug": "full", "news_excerpt": "Facts."},
+        ]}
+        assert [e["title"] for e in to_feed(payload)["entries"]] == ["full"]
+
+    def test_empty_markup_excerpt_falls_through_to_the_body(self):
+        payload = {"data": [{
+            "title": "t", "slug": "s", "excerpt": "<p></p>", "body": "<p>Facts.</p>",
+        }]}
+        assert to_feed(payload)["entries"][0]["summary"] == "<p>Facts.</p>"
+
     def test_undated_item_is_still_usable(self):
         """Missing dates must not drop a story; fetch_recent treats it as now."""
-        payload = {"data": [{"title": "t", "slug": "s"}]}
+        payload = {"data": [{"title": "t", "slug": "s", "summary": "x"}]}
         assert len(to_feed(payload)["entries"]) == 1
 
 
@@ -155,11 +170,11 @@ class TestEnvelopeShapes:
 
     @pytest.mark.parametrize("key", ["data", "results", "items", "news"])
     def test_accepts_common_envelope_keys(self, key):
-        payload = {key: [{"title": "t", "slug": "s"}]}
+        payload = {key: [{"title": "t", "slug": "s", "summary": "x"}]}
         assert len(to_feed(payload)["entries"]) == 1
 
     def test_accepts_a_bare_list(self):
-        assert len(to_feed([{"title": "t", "slug": "s"}])["entries"]) == 1
+        assert len(to_feed([{"title": "t", "slug": "s", "summary": "x"}])["entries"]) == 1
 
     def test_unrecognised_shape_yields_no_entries_without_raising(self):
         """A schema change must degrade like a dead feed, not kill the run."""
@@ -167,7 +182,7 @@ class TestEnvelopeShapes:
         assert parsed["entries"] == []
 
     def test_nested_data_object_is_unwrapped(self):
-        payload = {"data": {"results": [{"title": "t", "slug": "s"}]}}
+        payload = {"data": {"results": [{"title": "t", "slug": "s", "summary": "x"}]}}
         assert len(to_feed(payload)["entries"]) == 1
 
 
@@ -262,26 +277,6 @@ class TestPipelineIntegration:
             fetch_recent(["https://api.triathlon.org/v1/news"], max_age_hours=24 * 365)
 
         assert seen.get("apikey") == "from-env"
-
-    def test_api_items_count_as_governing_body(self):
-        from triagent.news import fetch_recent, is_governing_body
-
-        with patch("requests.get", side_effect=self._dispatch()):
-            items = fetch_recent(
-                ["https://api.triathlon.org/v1/news"], max_age_hours=24 * 365
-            )
-        assert items and all(is_governing_body(i) for i in items)
-
-    def test_api_items_lead_the_prioritized_list(self):
-        """Governing-body priority is the reason this adapter exists."""
-        from triagent.news import fetch_recent, prioritize
-
-        with patch("requests.get", side_effect=self._dispatch()):
-            items = fetch_recent(
-                ["https://other.example/feed", "https://api.triathlon.org/v1/news"],
-                max_age_hours=24 * 365,
-            )
-        assert prioritize(items)[0].source == "World Triathlon"
 
     def test_api_items_obey_the_age_filter(self):
         from triagent.news import fetch_recent

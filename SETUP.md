@@ -157,8 +157,9 @@ api.triathlon.org/v1/events
 ```
 
 Any URL on `api.triathlon.org` is fetched as JSON automatically — no separate
-setting. Its stories then get the same treatment as everything else, including
-**governing-body priority**, which floats them to the top of the post.
+setting. Its stories then compete on the same terms as every other source, with
+no automatic lead. Articles that come without a summary are skipped, because the
+post may only state facts found in the summary.
 
 **Why `/v1/events` and not something that says "news".** The first version of
 this pointed at `/v1/news`, which the API's own key confirmed exists as a

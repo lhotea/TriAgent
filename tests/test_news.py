@@ -407,73 +407,40 @@ class _WT:
         self.summary = ""
 
 
-class TestGoverningBodyPriority:
-    """World Triathlon is the governing body and must lead when present."""
+class TestNoFavouredSource:
+    """World Triathlon competes like any other publisher."""
 
-    def test_matches_triathlon_org(self):
-        from triagent.news import is_governing_body
-
-        assert is_governing_body(_WT("https://triathlon.org/news/x", "Feed"))
-
-    def test_matches_subdomain(self):
-        from triagent.news import is_governing_body
-
-        assert is_governing_body(_WT("https://www.worldtriathlon.org/a", "Feed"))
-
-    def test_matches_by_source_name(self):
-        from triagent.news import is_governing_body
-
-        assert is_governing_body(_WT("https://example.com/a", "World Triathlon"))
-
-    def test_does_not_match_other_sources(self):
-        from triagent.news import is_governing_body
-
-        assert not is_governing_body(_WT("https://tri247.com/a", "Tri247"))
-
-    def test_does_not_match_lookalike_domain(self):
-        """'nottriathlon.org' must not pass the host check."""
-        from triagent.news import is_governing_body
-
-        assert not is_governing_body(_WT("https://nottriathlon.org/a", "Other"))
-
-    def test_prioritize_moves_governing_body_first(self):
-        from triagent.news import prioritize
-
-        items = [
-            _WT("https://tri247.com/1", "Tri247"),
-            _WT("https://triathlon.org/2", "Feed"),
-            _WT("https://triathlete.com/3", "Triathlete"),
-        ]
-        assert prioritize(items)[0].url == "https://triathlon.org/2"
-
-    def test_prioritize_preserves_order_within_groups(self):
+    def test_world_triathlon_does_not_jump_the_queue(self):
         from triagent.news import prioritize
 
         items = [
             _WT("https://a.com/1", "A"),
-            _WT("https://triathlon.org/2", "F"),
+            _WT("https://triathlon.org/2", "World Triathlon"),
             _WT("https://b.com/3", "B"),
-            _WT("https://triathlon.org/4", "F"),
+            _WT("https://triathlon.org/4", "World Triathlon"),
         ]
-        out = [i.url for i in prioritize(items)]
-        assert out == [
-            "https://triathlon.org/2",
-            "https://triathlon.org/4",
+        assert [i.url for i in prioritize(items)] == [
             "https://a.com/1",
+            "https://triathlon.org/2",
             "https://b.com/3",
+            "https://triathlon.org/4",
         ]
 
-    def test_prioritize_noop_without_governing_body(self):
+    def test_world_triathlon_leads_when_it_has_the_newest_story(self):
+        """No favour is not a penalty."""
         from triagent.news import prioritize
 
-        items = [_WT("https://a.com/1", "A"), _WT("https://b.com/2", "B")]
-        assert [i.url for i in prioritize(items)] == [i.url for i in items]
+        items = [
+            _WT("https://triathlon.org/1", "World Triathlon"),
+            _WT("https://a.com/2", "A"),
+        ]
+        assert prioritize(items)[0].url == "https://triathlon.org/1"
 
     def test_prioritize_keeps_every_item(self):
         from triagent.news import prioritize
 
         items = [_WT(f"https://a.com/{i}", "A") for i in range(5)]
-        items.append(_WT("https://triathlon.org/x", "F"))
+        items.append(_WT("https://triathlon.org/x", "World Triathlon"))
         assert len(prioritize(items)) == 6
 
 
@@ -629,14 +596,6 @@ class TestSourceDiversity:
 
         items = self._items([("A", 4), ("B", 2), ("C", 7)])
         assert len(diversify(items)) == 13
-
-    def test_governing_body_still_leads(self):
-        """Diversity must not cost World Triathlon its top slot."""
-        from triagent.news import prioritize
-
-        items = self._items([("Loud", 9)])
-        items += self._items([("World Triathlon", 1)])
-        assert prioritize(items)[0].source == "World Triathlon"
 
     def test_single_source_is_unchanged(self):
         from triagent.news import diversify
@@ -838,8 +797,7 @@ class TestFeedAutodiscovery:
     The page advertises its feed with a <link rel="alternate"> tag — which is
     what makes it "readable without a specific URL" — but feedparser does not
     follow that pointer, so the fetch returned zero entries and the source was
-    silently absent from every post. World Triathlon is the governing body and
-    is meant to lead the post when it has news.
+    silently absent from every post.
     """
 
     PAGE = """<!doctype html><html><head>
@@ -872,17 +830,6 @@ class TestFeedAutodiscovery:
         )
         assert [i.url for i in items] == ["https://triathlon.org/news/qualification"]
         assert items[0].source == "World Triathlon"
-
-    def test_discovered_feed_still_counts_as_governing_body(self, fake_now):
-        from triagent.news import is_governing_body
-
-        def fake_get(url, **kw):
-            return _mock_resp(self.FEED if "/rss/" in url else self.PAGE)
-
-        with patch("triagent.news.requests.get", side_effect=fake_get):
-            items = fetch_recent(["https://triathlon.org/news"], max_age_hours=36)
-
-        assert is_governing_body(items[0])
 
     def test_does_not_follow_when_the_feed_already_parsed(self, fake_now):
         """A working feed must not cost a second request."""

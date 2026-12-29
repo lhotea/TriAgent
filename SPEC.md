@@ -63,11 +63,11 @@ Fetches RSS feeds and returns recent items, newest first, deduplicated by URL.
   yields anything. A quiet news day or a couple of dead feeds degrades to a
   slightly older story rather than a failed run. Normal days stop at the first
   window, so same-day news is unaffected.
-- **Governing-body priority.** World Triathlon items are floated to the front
-  of the list and marked in the prompt, so the governing body leads whenever it
-  has news. Ordering carries the preference — a prompt instruction alone loses
-  to a livelier aggregator story sitting higher in the list.
-- **Source diversity.** After that, items are round-robined across publishers:
+- **No favoured source.** World Triathlon used to be floated to the front as the
+  governing body. On this channel stories about people did best and
+  announcements worst, whoever published them, so it now competes like every
+  other publisher.
+- **Source diversity.** Items are round-robined across publishers:
   one from each before any source contributes a second. A plain recency sort
   hands the whole list to whoever posts most often — 220 Triathlon files
   several stories a day where most sources file one, so nine of its items sat
@@ -127,12 +127,13 @@ discovered through a failed production run.
 ### Stage 1b — World Triathlon adapter (`worldtriathlon.py`)
 
 `triathlon.org/news` serves an HTML page advertising no feed, so the governing
-body never reached a post despite `prioritize()` ranking it first. Its news is
-published through a JSON API instead.
+body never reached a post. Its news is published through a JSON API instead.
+Articles without a summary are dropped: the brief may only state facts found
+there.
 
 **The adapter returns feedparser's shape, not `NewsItem`s.** That is the entire
 design. `fetch_recent` already applies the age window, the posted-story ledger,
-the per-source contribution cap, source diversity and governing-body priority —
+the per-source contribution cap and source diversity —
 and every one of those has been the site of a real production bug when applied
 in the wrong place. A parallel ingestion path would have to re-implement all of
 them and would drift. Returning a `FeedParserDict` means an API URL enters at
