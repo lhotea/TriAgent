@@ -6,7 +6,7 @@ from typing import List
 import anthropic
 from pydantic import BaseModel, Field
 
-from .news import NewsItem, is_governing_body
+from .news import NewsItem
 
 log = logging.getLogger(__name__)
 
@@ -181,12 +181,6 @@ a brand. Not a newsletter. Not a press release.
 
 ## Choosing the story
 
-Any item from World Triathlon is the sport's governing body reporting on itself: \
-results, rankings, qualification, rule changes. When such an item is present it \
-leads the post, unless it is trivial housekeeping with no consequence for \
-athletes. Those items are listed first in the input and marked, so you will not \
-have to hunt for them.
-
 Pick in this order. It comes from how this channel's first 109 posts did against its \
 own average at the time:
 
@@ -254,8 +248,7 @@ class Summarizer:
         # pushes the model toward padding them. 700 characters rather than 400
         # gives the lead story enough to state two or three real facts.
         bullets = "\n".join(
-            f"- [{i.source}]{' [GOVERNING BODY]' if is_governing_body(i) else ''} "
-            f"{i.title}\n  {i.summary[:SUMMARY_CHARS]}\n  {i.url}"
+            f"- [{i.source}] {i.title}\n  {i.summary[:SUMMARY_CHARS]}\n  {i.url}"
             for i in items
         )
         user_prompt = (

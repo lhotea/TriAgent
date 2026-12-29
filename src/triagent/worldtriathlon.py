@@ -1,15 +1,13 @@
 """World Triathlon news, which is published through a JSON API rather than RSS.
 
 `triathlon.org/news` serves an HTML page that advertises no feed, so the
-governing body — the source the post is meant to lead with whenever it has news
-— never reached a single post despite `prioritize()` ranking it first. This
-adapter is the missing half.
+governing body never reached a single post. This adapter is the missing half.
 
 **It normalises into feedparser's shape rather than producing NewsItems.**
 That is the whole design. `fetch_recent` already applies the age window, the
-posted-story ledger, the per-source contribution cap, source diversity and
-governing-body priority, and every one of those has been the site of a real bug
-when applied in the wrong place. A second ingestion path would have to
+posted-story ledger, the per-source contribution cap and source diversity, and
+every one of those has been the site of a real bug when applied in the wrong
+place. A second ingestion path would have to
 re-implement all of them and would drift; returning `{"feed": ..., "entries":
 [...]}` means the API enters through the same door as every RSS source and
 inherits the lot.
@@ -42,7 +40,9 @@ diagnosed from evidence rather than another guess.
 from __future__ import annotations
 
 import datetime as dt
+import html
 import logging
+import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse
 
@@ -180,6 +180,19 @@ def _first(item: dict, keys: tuple[str, ...]) -> Any:
     return None
 
 
+def _summary(item: dict) -> str:
+    """The first summary field with words in it, as raw markup, or "".
+
+    Judged on the visible text: the CMS can store an empty excerpt as
+    "<p>&nbsp;</p>", which is a non-empty string and still says nothing.
+    """
+    for key in SUMMARY_KEYS:
+        value = item.get(key)
+        if isinstance(value, str) and re.sub(r"<[^>]+>", "", html.unescape(value)).strip():
+            return value
+    return ""
+
+
 def _parse_date(raw: Any) -> dt.datetime | None:
     """Read a timestamp in any of the formats this API family emits."""
     if isinstance(raw, (int, float)):  # epoch seconds
@@ -284,6 +297,7 @@ def to_feed(payload: Any) -> dict:
     entries: list[dict] = []
     skipped_no_url = 0
     skipped_no_title = 0
+    skipped_no_summary = 0
     for item in articles:
         title = _first(item, TITLE_KEYS)
         if not isinstance(title, str) or not title.strip():
@@ -293,13 +307,19 @@ def to_feed(payload: Any) -> dict:
         if not url:
             skipped_no_url += 1
             continue
+        # The brief may only state facts found in the summary, so a bare
+        # headline leaves the model nothing to write from but guesswork.
+        summary = _summary(item)
+        if not summary:
+            skipped_no_summary += 1
+            continue
 
         entry: dict = {
             "title": title.strip(),
             "link": url,
             # Left as raw markup: news._clean strips tags and decodes entities
             # for every source, and doing it twice here would diverge.
-            "summary": str(_first(item, SUMMARY_KEYS) or ""),
+            "summary": summary,
         }
         published = _parse_date(_first(item, DATE_KEYS))
         if published:
@@ -312,6 +332,11 @@ def to_feed(payload: Any) -> dict:
             "%d with no title",
             skipped_no_url,
             skipped_no_title,
+        )
+    # Info, not warning: this is the source's normal output, not a mapping fault.
+    if skipped_no_summary:
+        log.info(
+            "World Triathlon: skipped %d article(s) with no summary", skipped_no_summary
         )
     log.info("World Triathlon API supplied %d article(s)", len(entries))
     return _shape(entries)
@@ -494,7 +519,7 @@ def _mapped_sample(articles: list[dict]) -> dict:
             "url": mapped_url,
             "date_raw": _first(sample, DATE_KEYS),
             "date_parsed": str(_parse_date(_first(sample, DATE_KEYS))),
-            "summary_present": bool(_first(sample, SUMMARY_KEYS)),
+            "summary_present": bool(_summary(sample)),
         },
         "unmapped_keys": sorted(
             set(sample)

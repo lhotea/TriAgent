@@ -7,7 +7,7 @@ import os
 import re
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
 
 import feedparser
 import requests
@@ -110,7 +110,7 @@ class NewsItem:
 def _fetch_feed(feed_url: str) -> feedparser.Feed:
     # World Triathlon publishes JSON, not RSS. The adapter returns feedparser's
     # shape, so it joins the pipeline here and inherits the age window, the
-    # posted-story ledger, the per-source cap and governing-body priority
+    # posted-story ledger, the per-source cap and source diversity
     # rather than needing a parallel path that would have to re-implement them.
     if is_api_url(feed_url):
         return fetch_api(feed_url, api_key=os.environ.get("WORLD_TRIATHLON_API_KEY"))
@@ -152,7 +152,7 @@ def _discover_feed_url(parsed: feedparser.Feed, page_url: str) -> str | None:
     rss+xml">, which is what makes it readable without naming a specific feed
     URL — but feedparser parses that tag without following it, so the fetch
     returned zero entries and World Triathlon was silently absent from every
-    post despite being the governing body and ranked first when present.
+    post.
     """
     for link in parsed.feed.get("links", []) or []:
         if link.get("rel") != "alternate":
@@ -254,20 +254,6 @@ def check_feeds(feed_urls: list[str]) -> list[dict]:
     return report
 
 
-# World Triathlon is the sport's governing body, so its news outranks
-# aggregator coverage. Matched on host and on feed title, since the same
-# organisation publishes under several domains.
-GOVERNING_BODY_HOSTS = ("triathlon.org", "worldtriathlon.org")
-GOVERNING_BODY_NAMES = ("world triathlon", "worldtriathlon")
-
-
-def is_governing_body(item: "NewsItem") -> bool:
-    host = urlparse(item.url).netloc.lower()
-    if any(host == h or host.endswith("." + h) for h in GOVERNING_BODY_HOSTS):
-        return True
-    return any(name in item.source.lower() for name in GOVERNING_BODY_NAMES)
-
-
 def diversify(items: list["NewsItem"]) -> list["NewsItem"]:
     """Round-robin across sources: one item each before any source repeats.
 
@@ -294,18 +280,15 @@ def diversify(items: list["NewsItem"]) -> list["NewsItem"]:
 
 
 def prioritize(items: list["NewsItem"]) -> list["NewsItem"]:
-    """Order items for selection: governing body first, then source-balanced.
+    """Order items for selection: source-balanced, no publisher favoured.
 
     The model reads this list in order and only sees the first dozen, so
-    ordering *is* the selection policy — a prompt instruction alone loses to
-    whatever happens to sit higher in the list.
+    ordering *is* the selection policy. World Triathlon used to be floated to
+    the top as the governing body. On this channel stories about people did
+    best and announcements worst, whoever published them, so it now earns the
+    lead the same way everyone else does.
     """
-    governing = [i for i in items if is_governing_body(i)]
-    rest = [i for i in items if not is_governing_body(i)]
-    if governing:
-        log.info("%d governing-body item(s) prioritized", len(governing))
-
-    ordered = diversify(governing) + diversify(rest)
+    ordered = diversify(items)
     if ordered:
         seen: dict[str, int] = {}
         for i in ordered[:12]:
